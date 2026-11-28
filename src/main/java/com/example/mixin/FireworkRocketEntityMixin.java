@@ -1,5 +1,6 @@
 package com.example.mixin;
 
+import com.example.Pvo;
 import com.example.PvoConfig;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
@@ -21,7 +22,6 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.Fireworks;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -128,10 +128,16 @@ public abstract class FireworkRocketEntityMixin extends Projectile {
             return null;
         }
         if (living instanceof Player player) {
-            if (!player.isFallFlying()) {
+            if (!player.isFallFlying() || player.isSpectator()) {
                 return null;
             }
         } else if (!pvo$isAerialTarget(living)) {
+            return null;
+        }
+        // Владелец и союзники не должны становиться целью и при повторной валидации:
+        // цель могла «стать» союзником уже после захвата (команда, смена владельца).
+        Entity currentOwner = this.getOwner();
+        if (currentOwner != null && (currentOwner == living || currentOwner.isAlliedTo(living))) {
             return null;
         }
         Vec3 origin = this.position();
@@ -153,12 +159,14 @@ public abstract class FireworkRocketEntityMixin extends Projectile {
     @Unique
     private LivingEntity pvo$findTarget(ServerLevel serverLevel, Vec3 axis) {
         Vec3 origin = this.position();
-        AABB box = new AABB(origin, origin).inflate(PvoConfig.TARGET_RANGE);
         Entity owner = this.getOwner();
         LivingEntity best = null;
         double bestDistSq = Double.MAX_VALUE;
         for (Player player : serverLevel.players()) {
             if (player == owner) {
+                continue;
+            }
+            if (owner != null && owner.isAlliedTo(player)) {
                 continue;
             }
             if (player.isSpectator()) {
@@ -184,11 +192,14 @@ public abstract class FireworkRocketEntityMixin extends Projectile {
                 best = player;
             }
         }
-        for (LivingEntity aerial : serverLevel.getEntitiesOfClass(LivingEntity.class, box)) {
+        for (LivingEntity aerial : Pvo.aerialTargets(serverLevel)) {
             if (aerial == owner) {
                 continue;
             }
-            if (!aerial.isAlive() || aerial.isRemoved()) {
+            if (owner != null && owner.isAlliedTo(aerial)) {
+                continue;
+            }
+            if (!aerial.isAlive() || aerial.isRemoved() || aerial.level() != serverLevel) {
                 continue;
             }
             if (!pvo$isAerialTarget(aerial)) {
@@ -238,7 +249,7 @@ public abstract class FireworkRocketEntityMixin extends Projectile {
         double currentSpeed = Math.max(this.getDeltaMovement().length(), 0.1);
         double leadTicks = Mth.clamp(distance / currentSpeed, 0.0, PvoConfig.MAX_LEAD_TICKS);
         Vec3 aim = target.position().add(target.getDeltaMovement().scale(leadTicks));
-        if (Double.isNaN(aim.x) || Double.isNaN(aim.y) || Double.isNaN(aim.z)) {
+        if (!Double.isFinite(aim.x) || !Double.isFinite(aim.y) || !Double.isFinite(aim.z)) {
             return target.position();
         }
         return aim;
@@ -336,7 +347,7 @@ public abstract class FireworkRocketEntityMixin extends Projectile {
                 pvo$LOGGER.info("цель потеряна");
             }
         }
-        if (target == null && this.pvo$targetUuid == null && this.pvo$age % PvoConfig.SEARCH_INTERVAL_TICKS == 0) {
+        if (target == null && this.pvo$targetUuid == null && this.pvo$age % Math.max(1, PvoConfig.SEARCH_INTERVAL_TICKS) == 0) {
             LivingEntity found = this.pvo$findTarget(serverLevel, axis);
             if (found != null) {
                 this.pvo$targetUuid = found.getUUID();
