@@ -1,6 +1,6 @@
 # PVO — player-guided fireworks
 
-Server-side Fabric mod for Minecraft **26.2**. Firework rockets shot from a crossbow lock onto an airborne
+Server-side Fabric mod for Minecraft **26.3**. Firework rockets shot from a crossbow lock onto an airborne
 target in front of the shooter and home in on it. Vanilla clients need nothing installed.
 
 ## How it works
